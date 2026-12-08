@@ -27,7 +27,42 @@ jobs:
           f=android/app/src/main/AndroidManifest.xml
           sed -i 's#</manifest>#    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>\n    <uses-permission android:name="android.permission.VIBRATE"/>\n</manifest>#' $f
           grep -c USE_EXACT_ALARM $f
-      - run: npx capacitor-assets generate --android --iconBackgroundColor "#0A0A0A" --splashBackgroundColor "#0A0A0A"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - name: Generar iconos con la herramienta de Capacitor (opcional)
+        continue-on-error: true
+        run: npx capacitor-assets generate --android --iconBackgroundColor "#0A0A0A" --splashBackgroundColor "#0A0A0A"
+      - name: Poner icono y pantalla de carga de Mi Gym
+        run: |
+          python3 - <<'PY'
+          import os,glob
+          from PIL import Image,ImageDraw
+          res='android/app/src/main/res'
+          BG=(10,10,10)
+          src=Image.open('icon-only.png').convert('RGB')
+          for f in glob.glob(res+'/mipmap-*/ic_launcher*.webp'): os.remove(f)
+          for d,k in {'mdpi':1,'hdpi':1.5,'xhdpi':2,'xxhdpi':3,'xxxhdpi':4}.items():
+              os.makedirs(res+'/mipmap-'+d,exist_ok=True)
+              s=int(48*k); fg=int(108*k)
+              ic=src.resize((s,s),Image.LANCZOS)
+              ic.save(res+'/mipmap-'+d+'/ic_launcher.png')
+              m=Image.new('L',(s*4,s*4),0); ImageDraw.Draw(m).ellipse((0,0,s*4-1,s*4-1),fill=255); m=m.resize((s,s),Image.LANCZOS)
+              r=Image.new('RGBA',(s,s),(0,0,0,0)); r.paste(ic,(0,0),m); r.save(res+'/mipmap-'+d+'/ic_launcher_round.png')
+              f=Image.new('RGBA',(fg,fg),(0,0,0,0)); n=int(fg*0.72)
+              f.paste(src.resize((n,n),Image.LANCZOS),((fg-n)//2,(fg-n)//2)); f.save(res+'/mipmap-'+d+'/ic_launcher_foreground.png')
+          os.makedirs(res+'/mipmap-anydpi-v26',exist_ok=True)
+          x='<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n'
+          for nm in ('ic_launcher','ic_launcher_round'): open(res+'/mipmap-anydpi-v26/'+nm+'.xml','w').write(x)
+          os.makedirs(res+'/values',exist_ok=True)
+          open(res+'/values/ic_launcher_background.xml','w').write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0A0A0A</color>\n</resources>\n')
+          sp=Image.open('splash.png').convert('RGB')
+          for f in glob.glob(res+'/drawable*/splash.png'):
+              w,h=Image.open(f).size; t=min(w,h)
+              im=Image.new('RGB',(w,h),BG); im.paste(sp.resize((t,t),Image.LANCZOS),((w-t)//2,(h-t)//2)); im.save(f)
+          print('iconos y splash listos')
+          PY
       - name: Fondo del arranque
         run: |
           python3 - <<'PY'
